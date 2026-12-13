@@ -6,6 +6,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
+import { messageByToken } from "@/lib/reminders";
 
 export const CUSTOMER_COOKIE = "goat_aid";
 
@@ -13,12 +14,12 @@ export async function currentAnonymousId(): Promise<string | null> {
   return (await cookies()).get(CUSTOMER_COOKIE)?.value ?? null;
 }
 
-export async function currentCustomer(): Promise<{ id: string; anonymous_id: string; data_source: string } | null> {
+export async function currentCustomer(): Promise<{ id: string; anonymous_id: string; data_source: string; created_at: string } | null> {
   const aid = await currentAnonymousId();
   if (!aid) return null;
   const db = await getDb();
-  const [row] = await db.query<{ id: string; anonymous_id: string; data_source: string }>(
-    "select id, anonymous_id, data_source from customers where anonymous_id = $1",
+  const [row] = await db.query<{ id: string; anonymous_id: string; data_source: string; created_at: string }>(
+    "select id, anonymous_id, data_source, created_at from customers where anonymous_id = $1",
     [aid],
   );
   return row ?? null;
@@ -32,8 +33,8 @@ export async function ensureCustomer() {
   if (existing) return existing;
   const aid = crypto.randomUUID();
   const db = await getDb();
-  const [row] = await db.query<{ id: string; anonymous_id: string; data_source: string }>(
-    "insert into customers (anonymous_id, data_source, age_confirmed_at) values ($1, $2, now()) returning id, anonymous_id, data_source",
+  const [row] = await db.query<{ id: string; anonymous_id: string; data_source: string; created_at: string }>(
+    "insert into customers (anonymous_id, data_source, age_confirmed_at) values ($1, $2, now()) returning id, anonymous_id, data_source, created_at",
     [aid, entrySource()],
   );
   (await cookies()).set(CUSTOMER_COOKIE, aid, {
@@ -57,3 +58,17 @@ export async function ownedScan(scanId: string) {
   );
   return s ?? null;
 }
+
+/** A scan the person may give feedback on: owned by this device's cookie, or named by a valid check-in token. */
+export async function feedbackScan(scanId: string, token: string | null) {
+  const owned = await ownedScan(scanId);
+  if (owned) return owned;
+  if (!token) return null;
+  const db = await getDb();
+  const m = await messageByToken(db, token);
+  if (!m || m.kind !== "feedback_check_in" || m.scan_id !== scanId) return null;
+  const [s] = await db.query<{ id: string; product_id: string; campaign_id: string | null; scanned_at: string; customer_id: string }>(
+    "select id, product_id, campaign_id, scanned_at, customer_id from qr_scans where id = $1", [scanId]);
+  return s ?? null;
+}
+

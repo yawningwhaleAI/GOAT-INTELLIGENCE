@@ -9,7 +9,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { CONCERNS, IMPROVEMENT, EASE, USAGE_DURATION, LIKED, IMPROVE_AREAS, INTENT, PIN_RE } from "@/lib/domain";
 import { CURRENT_CONSENT } from "@/content/privacy";
-import { currentCustomer, ensureCustomer, entrySource, ownedScan } from "@/lib/customer";
+import { currentCustomer, ensureCustomer, entrySource, feedbackScan, ownedScan } from "@/lib/customer";
 import { buildRoutine, type Routine } from "@/lib/routine";
 import { assignConditionerEducation, liveProductContent } from "@/lib/experiments";
 import { assignToHoldout, scheduleFeedbackCheckIn, withdrawConsent } from "@/lib/reminders";
@@ -200,6 +200,8 @@ export async function savePreferences(input: z.infer<typeof PrefSchema>): Promis
 /* ---------- 5. Feedback (no incentives; all fields optional except the product) ---------- */
 const FeedbackSchema = z.object({
   scanId: z.string().uuid(),
+  /** Check-in link token: lets the person answer from the device the message opened on. */
+  token: z.string().max(80).nullable().optional(),
   satisfaction: z.number().int().min(1).max(5).nullable(),
   improvement: z.enum(IMPROVEMENT).nullable(),
   ease: z.enum(EASE).nullable(),
@@ -215,10 +217,10 @@ export async function submitFeedback(input: z.infer<typeof FeedbackSchema>): Pro
   const p = FeedbackSchema.safeParse(input);
   if (!p.success) return { ok: false, error: "Please check your answers." };
   const d = p.data;
-  const scan = await ownedScan(d.scanId);
-  if (!scan) return { ok: false, error: "We could not find this product on this device." };
-  const c = await currentCustomer();
   const db = await getDb();
+  const scan = await feedbackScan(d.scanId, d.token ?? null);
+  if (!scan) return { ok: false, error: "We could not find this product on this device." };
+  const [c] = await db.query<{ data_source: string }>("select data_source from customers where id = $1", [scan.customer_id]);
   const [dup] = await db.query("select 1 from feedback where scan_id = $1", [scan.id]);
   if (dup) return { ok: false, error: "You have already shared feedback for this pack. Thank you." };
   const [row] = await db.query<{ id: string }>(
