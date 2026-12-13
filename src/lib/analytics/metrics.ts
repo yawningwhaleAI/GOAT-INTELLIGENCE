@@ -4,7 +4,7 @@
  */
 import { CATALOG } from "@/content/catalog";
 import {
-  CHANNEL_LABEL, CONCERN_LABEL, DURATION_LABEL, EASE_LABEL, IMPROVEMENT_LABEL, THEME_LABEL, TREATMENT_LABEL, WASH_LABEL,
+  CHANNEL_LABEL, CONCERN_LABEL, DURATION_LABEL, EASE_LABEL, IMPROVEMENT_LABEL, REGION_LABEL, THEME_LABEL,
 } from "@/lib/domain";
 import type { Facts, FeedbackFact } from "./data";
 import { MIN_N, confidenceFor, pct, round, summarize, twoProportion, welch, wilson } from "./stats";
@@ -76,7 +76,9 @@ export function weeklySeries(f: Facts) {
 }
 
 /* ---------------- Customer intelligence ---------------- */
-export function distribution(f: Facts, dim: "primary_concern" | "hair_type" | "hair_texture" | "wash_frequency" | "product" | "channel" | "hair_treatment") {
+export const DIST_DIMS = ["primary_concern", "secondary_concern", "postal_region", "product", "channel"] as const;
+export type DistDim = (typeof DIST_DIMS)[number];
+export function distribution(f: Facts, dim: DistDim) {
   let m: Map<string, number>;
   let den: number;
   if (dim === "product") {
@@ -85,11 +87,6 @@ export function distribution(f: Facts, dim: "primary_concern" | "hair_type" | "h
   } else if (dim === "channel") {
     m = countBy(f.scans, (s) => s.channel);
     den = f.scans.length;
-  } else if (dim === "hair_treatment") {
-    m = new Map();
-    const answered = f.customers.filter((c) => c.hair_treatments.length);
-    for (const c of answered) for (const t of c.hair_treatments) m.set(t, (m.get(t) ?? 0) + 1);
-    den = answered.length;
   } else {
     m = countBy(f.customers, (c) => c[dim]);
     den = [...m.values()].reduce((a, b) => a + b, 0);
@@ -102,11 +99,11 @@ export function distribution(f: Facts, dim: "primary_concern" | "hair_type" | "h
 
 export function dimLabel(dim: string, key: string): string {
   switch (dim) {
-    case "primary_concern": return CONCERN_LABEL[key as keyof typeof CONCERN_LABEL] ?? key;
+    case "primary_concern":
+    case "secondary_concern": return CONCERN_LABEL[key as keyof typeof CONCERN_LABEL] ?? key;
+    case "postal_region": return REGION_LABEL[key as keyof typeof REGION_LABEL] ?? key;
     case "product": return productName(key);
     case "channel": return CHANNEL_LABEL[key] ?? key;
-    case "hair_treatment": return TREATMENT_LABEL[key as keyof typeof TREATMENT_LABEL] ?? key;
-    case "wash_frequency": return WASH_LABEL[key as keyof typeof WASH_LABEL] ?? key;
     case "ease_of_use": return EASE_LABEL[key as keyof typeof EASE_LABEL] ?? key;
     case "usage_duration": return DURATION_LABEL[key as keyof typeof DURATION_LABEL] ?? key;
     case "perceived_improvement": return IMPROVEMENT_LABEL[key as keyof typeof IMPROVEMENT_LABEL] ?? key;
@@ -179,7 +176,7 @@ export function cohortTable(f: Facts) {
 }
 
 /** Engagement by segment: share of customers who engaged beyond the routine (expanded a step, read education, gave feedback). */
-export function engagementBySegment(f: Facts, dim: "primary_concern" | "hair_type" | "channel") {
+export function engagementBySegment(f: Facts, dim: "primary_concern" | "postal_region" | "channel") {
   const engaged = new Set(
     f.events.filter((e) => ["routine_step_expanded", "education_viewed", "conditioner_info_viewed", "feedback_submitted"].includes(e.event_type)).map((e) => e.customer_id),
   );
@@ -201,18 +198,17 @@ export function engagementBySegment(f: Facts, dim: "primary_concern" | "hair_typ
 }
 
 /* ---------------- Satisfaction ---------------- */
-export const SAT_DIMS = ["product", "primary_concern", "hair_type", "hair_texture", "hair_treatment", "wash_frequency", "ease_of_use", "usage_duration", "perceived_improvement", "channel", "cohort"] as const;
+export const SAT_DIMS = ["product", "primary_concern", "secondary_concern", "postal_region", "ease_of_use", "usage_duration", "perceived_improvement", "channel", "cohort"] as const;
 export type SatDim = (typeof SAT_DIMS)[number];
 export const SAT_DIM_LABEL: Record<SatDim, string> = {
-  product: "Product", primary_concern: "Primary hair concern", hair_type: "Hair type", hair_texture: "Hair texture",
-  hair_treatment: "Hair treatment", wash_frequency: "Wash frequency", ease_of_use: "Ease of use (usage experience)",
+  product: "Product", primary_concern: "Primary hair concern", secondary_concern: "Secondary hair concern",
+  postal_region: "Postal region (from optional pin code)", ease_of_use: "Ease of use (usage experience)",
   usage_duration: "Time using product", perceived_improvement: "Perceived improvement", channel: "Stock channel", cohort: "First-scan cohort",
 };
 
 export function feedbackKeys(x: FeedbackFact, dim: SatDim): string[] {
   switch (dim) {
     case "product": return [x.product_id];
-    case "hair_treatment": return x.hair_treatments;
     case "channel": return [x.channel];
     default: {
       const v = x[dim as keyof FeedbackFact];
@@ -352,7 +348,8 @@ export function funnelByChannel(f: Facts) {
         { step: "Scanned", n },
         { step: "Profile completed", n: cs.filter((c) => c.has_profile).length },
         { step: "Routine viewed", n: has("routine_viewed") },
-        { step: "Opted into follow-up", n: cs.filter((c) => c.follow_up_opt_in).length },
+        { step: "Opted into feedback check-in", n: cs.filter((c) => c.follow_up_opt_in).length },
+        { step: "Opted into marketing reminders", n: cs.filter((c) => c.marketing_opt_in_ever).length },
       ],
       feedbackRateEligible: pct(eligible.filter((c) => gave.has(c.customer_id)).length, eligible.length),
       eligible: eligible.length,

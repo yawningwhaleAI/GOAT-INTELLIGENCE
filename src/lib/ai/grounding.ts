@@ -41,3 +41,24 @@ export function evidenceNumbers(...objs: unknown[]): number[] {
   objs.forEach(walk);
   return out;
 }
+
+/**
+ * Claim-language check. Subjective feedback cannot show that a product works, or what caused a
+ * difference between groups. Generated text that asserts efficacy or causation is flagged; the same
+ * words are allowed when hedged or negated ("may be due to", "not evidence of cause").
+ */
+const EFFICACY = /\b(clinically|proven|proves?|guarantee[sd]?|cures?|heals?|works|effective(?:ness)?|repairs? (?:your |the )?hair|reduces? hair ?fall|stops? hair ?fall|eliminates? dandruff|improves? hair (?:health|quality|strength))\b/gi;
+const CAUSAL = /\b(causes?|caused|causing|leads? to|led to|results? in|resulted in|due to|because of|drives?|driven by|driving|thanks to|effect of|impact of)\b/gi;
+const HEDGE = /\b(may|might|could|whether|possibly|perhaps|if|test|tests|testing|hypothes\w*|not|no|cannot|can't|never|isn't|without|unknown)\b/i;
+
+export function claimLanguageCheck(text: string) {
+  const flagged: { phrase: string; kind: "efficacy" | "causal" }[] = [];
+  for (const [re, kind] of [[EFFICACY, "efficacy"], [CAUSAL, "causal"]] as const) {
+    for (const m of text.matchAll(re)) {
+      const before = text.slice(Math.max(0, (m.index ?? 0) - 60), m.index).split(/\s+/).slice(-7).join(" ");
+      if (HEDGE.test(before)) continue;
+      flagged.push({ phrase: m[0], kind });
+    }
+  }
+  return { passed: flagged.length === 0, flagged };
+}

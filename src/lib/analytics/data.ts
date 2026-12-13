@@ -14,13 +14,11 @@ export type CustomerFact = {
   created_at: Date;
   primary_concern: Concern | null;
   secondary_concern: Concern | null;
-  hair_type: string | null;
-  hair_texture: string | null;
-  hair_treatments: string[];
-  wash_frequency: string | null;
+  postal_region: string | null; // first PIN digit only; the pin code never reaches analytics
   has_profile: boolean;
-  follow_up_opt_in: boolean;
-  marketing_opt_in: boolean;
+  follow_up_opt_in: boolean; // feedback check-in, currently granted
+  marketing_opt_in: boolean; // marketing reminders, currently granted
+  marketing_opt_in_ever: boolean; // granted at some point (incl. later withdrawn)
   first_scan_at: Date | null;
   cohort: string | null; // YYYY-MM of first scan
 };
@@ -30,8 +28,8 @@ export type ScanFact = {
   product_id: string;
   campaign_id: string | null;
   scanned_at: Date;
-  channel: string; // stock channel from the QR campaign (or 'other')
-  purchase_channel: string | null; // self-reported, optional
+  channel: string; // stock channel from the QR campaign (or 'other'). Not a verified purchase channel.
+  bundle: string | null;
   data_source: DataSource;
 };
 export type FeedbackFact = {
@@ -61,10 +59,8 @@ export type FeedbackFact = {
   classifier: string | null;
   // joined customer attributes (for slicing)
   primary_concern: Concern | null;
-  hair_type: string | null;
-  hair_texture: string | null;
-  hair_treatments: string[];
-  wash_frequency: string | null;
+  secondary_concern: Concern | null;
+  postal_region: string | null;
   cohort: string | null;
 };
 export type EventFact = {
@@ -103,7 +99,7 @@ export async function loadFacts(db: Db): Promise<Facts> {
     campaign_id: (s.campaign_id as string) ?? null,
     scanned_at: d(s.scanned_at),
     channel: (s.campaign_channel as string) ?? "other",
-    purchase_channel: (s.purchase_channel as string) ?? null,
+    bundle: (s.bundle as string) ?? null,
     data_source: s.data_source as DataSource,
   }));
   const firstScan = new Map<string, Date>();
@@ -120,13 +116,11 @@ export async function loadFacts(db: Db): Promise<Facts> {
       created_at: d(c.created_at),
       primary_concern: (c.primary_concern as Concern) ?? null,
       secondary_concern: (c.secondary_concern as Concern) ?? null,
-      hair_type: (c.hair_type as string) ?? null,
-      hair_texture: (c.hair_texture as string) ?? null,
-      hair_treatments: (c.hair_treatments as string[]) ?? [],
-      wash_frequency: (c.wash_frequency as string) ?? null,
+      postal_region: (c.postal_region as string) ?? null,
       has_profile: Boolean(c.has_profile),
       follow_up_opt_in: Boolean(c.follow_up_opt_in),
       marketing_opt_in: Boolean(c.marketing_opt_in),
+      marketing_opt_in_ever: Boolean(c.marketing_opt_in_ever),
       first_scan_at: fs,
       cohort: fs ? month(fs) : null,
     };
@@ -161,10 +155,8 @@ export async function loadFacts(db: Db): Promise<Facts> {
       confidence: f.confidence == null ? null : Number(f.confidence),
       classifier: (f.classifier as string) ?? null,
       primary_concern: c?.primary_concern ?? null,
-      hair_type: c?.hair_type ?? null,
-      hair_texture: c?.hair_texture ?? null,
-      hair_treatments: c?.hair_treatments ?? [],
-      wash_frequency: c?.wash_frequency ?? null,
+      secondary_concern: c?.secondary_concern ?? null,
+      postal_region: c?.postal_region ?? null,
       cohort: c?.cohort ?? null,
     };
   });

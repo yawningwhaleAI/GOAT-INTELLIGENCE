@@ -34,9 +34,12 @@ async function init(): Promise<Db> {
   const db = process.env.DATABASE_URL ? await openPostgres(process.env.DATABASE_URL) : await openPglite();
   await migrate(db);
   const shouldSeed = isDemoDatabase() || process.env.SEED_SYNTHETIC === "true";
-  if (shouldSeed) {
-    const { ensureSeeded } = await import("@/lib/demo/seed");
-    await ensureSeeded(db);
+  const seed = await import("@/lib/demo/seed");
+  if (shouldSeed) await seed.ensureSeeded(db);
+  else {
+    // Live database: reference data (catalogue, QR campaigns, consent texts) and editable defaults only.
+    await seed.seedReferenceData(db);
+    await seed.seedProgrammeDefaults(db, false);
   }
   return db;
 }
@@ -79,7 +82,7 @@ async function openPostgres(url: string): Promise<Db> {
     async exec(text: string) {
       await s.unsafe(text);
     },
-    tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Q))) as Promise<never>,
+    tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Q))) as unknown as Promise<never>,
   });
   return wrap(sql);
 }

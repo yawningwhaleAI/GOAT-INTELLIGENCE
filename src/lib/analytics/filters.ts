@@ -6,12 +6,12 @@ export type Filters = {
   to?: string; // YYYY-MM-DD inclusive
   product?: string;
   concern?: string;
-  hairType?: string;
+  region?: string; // postal region code
   channel?: string;
   cohort?: string; // YYYY-MM of first scan
   source?: string; // synthetic | demo_entry | live
 };
-export const FILTER_KEYS: (keyof Filters)[] = ["from", "to", "product", "concern", "hairType", "channel", "cohort", "source"];
+export const FILTER_KEYS: (keyof Filters)[] = ["from", "to", "product", "concern", "region", "channel", "cohort", "source"];
 
 export function parseFilters(sp: Record<string, string | string[] | undefined>): Filters {
   const f: Filters = {};
@@ -38,7 +38,7 @@ export function applyFilters(facts: Facts, f: Filters): Facts {
       .filter(
         (c) =>
           (!f.concern || c.primary_concern === f.concern) &&
-          (!f.hairType || c.hair_type === f.hairType) &&
+          (!f.region || c.postal_region === f.region) &&
           (!f.cohort || c.cohort === f.cohort) &&
           (!f.source || c.data_source === f.source),
       )

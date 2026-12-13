@@ -1,26 +1,61 @@
 @import "tailwindcss";
 
+/* GOAT Repair Intelligence design tokens.
+   Warm editorial neutrals for the brand; a single bronze accent; data colours validated
+   with the dataviz palette checker (see src/components/charts/palette.ts). */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #f6f3ee;
+  --surface: #ffffff;
+  --ink: #1c1b19;
+  --ink-2: #5e5a54;
+  --ink-3: #8a857d;
+  --line: #e6e1d9;
+  --line-strong: #cfc8bd;
+  --accent: #9a5b2e;
+  --accent-ink: #7a4521;
+  --accent-soft: #f3e8de;
+  --good: #006c10;
+  --good-soft: #e3f1e3;
+  --warn: #8a5a00;
+  --warn-soft: #fdf1d6;
+  --bad: #b42d2e;
+  --bad-soft: #fbe5e4;
+  --info-soft: #e6eef9;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info-soft: var(--info-soft);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-serif), ui-serif, Georgia, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html { color-scheme: light; }
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+.fade-in { animation: fade-in 280ms ease-out both; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

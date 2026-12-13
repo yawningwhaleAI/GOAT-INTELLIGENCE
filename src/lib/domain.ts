@@ -12,38 +12,32 @@ export const CONCERN_LABEL: Record<Concern, string> = {
   other: "Other",
 };
 
-export const HAIR_TYPES = ["straight", "wavy", "curly", "coily"] as const;
-export type HairType = (typeof HAIR_TYPES)[number];
-export const HAIR_TEXTURES = ["fine", "medium", "thick"] as const;
-export type HairTexture = (typeof HAIR_TEXTURES)[number];
-export const TREATMENTS = ["chemically_treated", "coloured", "heat_styled", "untreated"] as const;
-export type Treatment = (typeof TREATMENTS)[number];
-export const TREATMENT_LABEL: Record<Treatment, string> = {
-  chemically_treated: "Chemically treated",
-  coloured: "Coloured",
-  heat_styled: "Regularly heat-styled",
-  untreated: "Untreated",
+/** Optional pin code -> postal region (first PIN digit). Analytics only ever see the region. */
+export const POSTAL_REGIONS = ["north", "up_uttarakhand", "rajasthan_gujarat", "west_central", "south_ka_ap_ts", "south_tn_kl", "east_northeast", "bihar_jharkhand", "army_postal"] as const;
+export type PostalRegion = (typeof POSTAL_REGIONS)[number];
+export const REGION_LABEL: Record<PostalRegion, string> = {
+  north: "North (Delhi, Haryana, Punjab, HP, J&K)",
+  up_uttarakhand: "Uttar Pradesh & Uttarakhand",
+  rajasthan_gujarat: "Rajasthan & Gujarat",
+  west_central: "Maharashtra, Goa, MP & Chhattisgarh",
+  south_ka_ap_ts: "Karnataka, Andhra Pradesh & Telangana",
+  south_tn_kl: "Tamil Nadu & Kerala",
+  east_northeast: "East & North-East",
+  bihar_jharkhand: "Bihar & Jharkhand",
+  army_postal: "Army Postal Service",
 };
-export const WASH_FREQ = ["daily", "every_2_3_days", "twice_weekly", "weekly_or_less"] as const;
-export type WashFreq = (typeof WASH_FREQ)[number];
-export const WASH_LABEL: Record<WashFreq, string> = {
-  daily: "Daily",
-  every_2_3_days: "Every 2–3 days",
-  twice_weekly: "Twice a week",
-  weekly_or_less: "Once a week or less",
-};
+export const PIN_RE = /^[1-9][0-9]{5}$/;
+export const regionFromPin = (pin: string | null | undefined): PostalRegion | null =>
+  pin && PIN_RE.test(pin) ? POSTAL_REGIONS[Number(pin[0]) - 1] : null;
 
-export const PURCHASE_CHANNELS = ["goat_website", "zepkit", "blipto", "instakit", "other_online", "offline_store", "gift", "prefer_not_say"] as const;
-export type PurchaseChannel = (typeof PURCHASE_CHANNELS)[number];
+/** Stock channel of a QR campaign (where the tagged pack was shipped). Not a verified purchase channel. */
+export const STOCK_CHANNELS = ["goat_website", "zepkit", "blipto", "instakit"] as const;
+export type StockChannel = (typeof STOCK_CHANNELS)[number];
 export const CHANNEL_LABEL: Record<string, string> = {
   goat_website: "GOAT website",
   zepkit: "Zepkit",
   blipto: "Blipto",
   instakit: "Instakit",
-  other_online: "Other online store",
-  offline_store: "Offline store",
-  gift: "Received as a gift",
-  prefer_not_say: "Prefer not to say",
   other: "Other",
 };
 
@@ -199,6 +193,29 @@ export const RECO_AREA_LABEL: Record<(typeof RECO_AREAS)[number], string> = {
   cx: "Customer experience",
   pricing: "Pricing",
 };
+
+/** The measurement ladder (red-team review §B6). Each metric in the product is tagged with one level. */
+export const MEASUREMENT_LEVELS = ["exposure", "engagement", "intent", "behaviour", "incrementality", "feedback"] as const;
+export type MeasurementLevel = (typeof MEASUREMENT_LEVELS)[number];
+export const LEVEL_META: Record<MeasurementLevel, { label: string; what: string; caveat: string }> = {
+  exposure: { label: "Exposure", what: "QR-tagged units shipped", caveat: "Warehouse dispatch, entered by GOAT. Not sales." },
+  engagement: { label: "Engagement", what: "Unique scans, completed profiles, consented opt-ins", caveat: "Not repeat purchase. Scanners are a self-selected group." },
+  intent: { label: "Intent", what: "Reminder link clicks and routine engagement", caveat: "Clicks are not orders." },
+  behaviour: { label: "Behaviour", what: "Verified repeat orders", caveat: "Only from per-group coupon reports or order integrations. Otherwise unavailable." },
+  incrementality: { label: "Incrementality", what: "Reminder vs randomised no-reminder holdout", caveat: "The only causal comparison GOAT controls. Readable at 6–9 months." },
+  feedback: { label: "Feedback", what: "Satisfaction, usage experience, stated repurchase intent and comments", caveat: "Self-reported by people who chose to answer. Not evidence of product efficacy; stated intent is not a purchase." },
+};
+
+export const EXPERIMENT_EXECUTION = ["in_product", "listing", "search_ads", "reminders", "platform_assortment", "other"] as const;
+export const EXECUTION_LABEL: Record<(typeof EXPERIMENT_EXECUTION)[number], string> = {
+  in_product: "In the QR experience (randomised by this app)",
+  listing: "Marketplace listing copy",
+  search_ads: "Search ads",
+  reminders: "Reminder messages (holdout)",
+  platform_assortment: "Platform assortment",
+  other: "Other",
+};
+export const EXPERIMENT_STATUSES = ["draft", "running", "completed", "stopped"] as const;
 
 export const label = (map: Record<string, string>, code: string | null | undefined) =>
   code == null ? "Not provided" : (map[code] ?? code);

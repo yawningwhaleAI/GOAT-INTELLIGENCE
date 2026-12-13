@@ -1,15 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // PGlite ships WASM + data files; load it from node_modules at runtime instead of bundling.
+  serverExternalPackages: ["@electric-sql/pglite"],
+  // Migrations are read from disk at runtime; make sure they ship with serverless bundles.
+  outputFileTracingIncludes: { "/**": ["./db/migrations/**"] },
   turbopack: {
     rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
+      "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },
     },
   },
 };

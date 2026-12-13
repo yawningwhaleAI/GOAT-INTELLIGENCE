@@ -1,13 +1,16 @@
 /**
  * Reproducible synthetic dataset for the demo (seed + fixed calendar => identical output).
  *
- * Scenario (assumptions, not GOAT facts):
+ * Scenario (assumptions, not GOAT facts), aligned with the red-team review:
  *  - QR programme starts on D2C packs on 2026-07-01.
- *  - Zepkit + Blipto quick-commerce stock carries QR codes from 2026-10-01 (Phase-2 plan, Wave 1).
- *  - Instakit opens 2026-12-01 (Phase-2 plan, gated Wave 2).
- *  - Product mix on D2C follows the brand brief's revenue shares [B]; QC assortment follows the
- *    Phase-2 memo (shampoo hero everywhere, conditioner via the Repair Duo on Zepkit).
+ *  - Quick-commerce launch (Day 0) = 2026-10-01: Zepkit + Blipto, SAME assortment on both
+ *    (250 ml shampoo + 200 ml standalone conditioner).
+ *  - Repair Duo = experiment on Blipto only, from Day 31 (2026-11-01).
+ *  - Instakit opens at Day 61 (2026-12-01), gated Wave 2.
+ *  - Marketing-reminder consent is offered from Day 0; opt-ins are randomised 50/50 into reminder vs holdout.
+ *  - Product mix on D2C follows the brand brief's revenue shares [B].
  *  - Satisfaction baselines loosely track the brief's ratings [B] (Anti-Dandruff weakest, Mask strongest).
+ *  - Data minimisation: no hair type, treatments or purchase channel; optional pin code only.
  *
  * Patterns planted so the analytics have something real to find (and noise to resist):
  *  1. Bond Repair Shampoo buyers whose main concern is dry/frizzy hair are less satisfied.
@@ -16,12 +19,13 @@
  *  4. A conditioner cap-leak packaging issue that EMERGES after 2026-11-10.
  *  5. Hair-fall and dandruff expectation gaps; rare scalp-irritation reports (safety signal).
  *  6. Price sensitivity higher on quick-commerce channels, highest on Instakit.
- *  7. A live in-product experiment (conditioner routine education) with a modest true effect.
+ *  7. A live in-product experiment (conditioner routine education): large engagement effect, no clear behaviour effect.
+ *  8. Postal region carries NO planted effect (a check that the analytics do not invent one).
  */
 import { Rng, bucket } from "./rng";
 import { NEGATIVE, POSITIVE, FILLER } from "./phrases";
 import { buildRoutine } from "@/lib/routine";
-import type { Concern, Theme, HairType, Treatment } from "@/lib/domain";
+import type { Concern, Theme } from "@/lib/domain";
 import { CURRENT_CONSENT } from "@/content/privacy";
 
 export const SEED = 20260701;
@@ -29,8 +33,9 @@ export const N_CUSTOMERS = 1250; // ~1,000 complete hair profiles
 export const DAY = 86_400_000;
 export const START = Date.UTC(2026, 6, 1); // 2026-07-01
 export const AS_OF = Date.UTC(2026, 11, 12, 18, 0); // data snapshot: 2026-12-12
-const QC_START = Date.UTC(2026, 9, 1);
-const INSTAKIT_START = Date.UTC(2026, 11, 1);
+export const QC_START = Date.UTC(2026, 9, 1); // Day 0 of the quick-commerce launch and of the reminder holdout
+const DUO_START = Date.UTC(2026, 10, 1); // Day 31
+const INSTAKIT_START = Date.UTC(2026, 11, 1); // Day 61
 const LEAK_BATCH = Date.UTC(2026, 10, 10);
 export const EXPERIMENT_START = Date.UTC(2026, 7, 20); // 2026-08-20
 
@@ -45,10 +50,11 @@ export const CAMPAIGNS = [
   { id: "d2c-ads", product_id: ADS, channel: "goat_website", label: "D2C packs — Anti-Dandruff Shampoo", started_on: "2026-07-01" },
   { id: "d2c-brm", product_id: BRM, channel: "goat_website", label: "D2C packs — Bond Repair Hair Mask", started_on: "2026-07-01" },
   { id: "zep-brs", product_id: BRS, channel: "zepkit", label: "Zepkit stock — Bond Repair Shampoo", started_on: "2026-10-01" },
-  { id: "zep-duo-brs", product_id: BRS, channel: "zepkit", label: "Zepkit Repair Duo — shampoo pack", started_on: "2026-10-01", bundle: "repair_duo" },
-  { id: "zep-duo-brc", product_id: BRC, channel: "zepkit", label: "Zepkit Repair Duo — conditioner pack", started_on: "2026-10-01", bundle: "repair_duo" },
+  { id: "zep-brc", product_id: BRC, channel: "zepkit", label: "Zepkit stock — Bond Repair Conditioner", started_on: "2026-10-01" },
   { id: "blp-brs", product_id: BRS, channel: "blipto", label: "Blipto stock — Bond Repair Shampoo", started_on: "2026-10-01" },
   { id: "blp-brc", product_id: BRC, channel: "blipto", label: "Blipto stock — Bond Repair Conditioner", started_on: "2026-10-01" },
+  { id: "blp-duo-brs", product_id: BRS, channel: "blipto", label: "Blipto Repair Duo (experiment) — shampoo pack", started_on: "2026-11-01", bundle: "repair_duo" },
+  { id: "blp-duo-brc", product_id: BRC, channel: "blipto", label: "Blipto Repair Duo (experiment) — conditioner pack", started_on: "2026-11-01", bundle: "repair_duo" },
   { id: "ins-brs", product_id: BRS, channel: "instakit", label: "Instakit stock — Bond Repair Shampoo", started_on: "2026-12-01" },
   { id: "ins-brc", product_id: BRC, channel: "instakit", label: "Instakit stock — Bond Repair Conditioner", started_on: "2026-12-01" },
 ] as const;
@@ -57,10 +63,17 @@ const CAMPAIGN = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, c])) as Record<C
 
 export const EXPERIMENT_IDS = {
   conditionerEducation: "6f1c2d3e-0a1b-4c2d-8e3f-000000000001",
-  frizzListing: "6f1c2d3e-0a1b-4c2d-8e3f-000000000002",
-  duoVsStandalone: "6f1c2d3e-0a1b-4c2d-8e3f-000000000003",
-  reminderTiming: "6f1c2d3e-0a1b-4c2d-8e3f-000000000004",
+  damageListing: "6f1c2d3e-0a1b-4c2d-8e3f-000000000002",
+  duoIncrementality: "6f1c2d3e-0a1b-4c2d-8e3f-000000000003",
+  reminderHoldout: "6f1c2d3e-0a1b-4c2d-8e3f-000000000004",
+  riceVsBond: "6f1c2d3e-0a1b-4c2d-8e3f-000000000005",
+  objections: "6f1c2d3e-0a1b-4c2d-8e3f-000000000006",
 };
+export const REMINDER_PROGRAMME_ID = "reorder-reminders";
+export const REMINDER_OFFSETS_DAYS = [28];
+
+/** Synthetic pin codes: metro-weighted 3-digit prefixes + random suffix. Fictional, not real customers. */
+const PIN_PREFIX: Record<string, number> = { "110": 14, "122": 6, "201": 5, "400": 12, "411": 7, "560": 15, "500": 9, "600": 8, "700": 7, "380": 5, "302": 4, "226": 3, "682": 3, "751": 2 };
 
 /* ---------- distributions ---------- */
 const CONCERN_BY_PRODUCT: Record<P, Partial<Record<Concern, number>>> = {
@@ -71,7 +84,6 @@ const CONCERN_BY_PRODUCT: Record<P, Partial<Record<Concern, number>>> = {
   [BRM]: { hair_damage: 36, dry_frizzy: 30, weak_brittle: 12, lack_of_shine: 10, hair_fall: 5, other: 7 },
 };
 const D2C_MIX: Record<P, number> = { [BRS]: 38, [BRM]: 20, [RHS]: 22, [BRC]: 12, [ADS]: 8 };
-const OTHER_CONCERN_TEXT = ["Grey hair", "Oily scalp", "Thinning at the crown", "Hair not growing", "Scalp feels tight"];
 
 function intensity(t: number) {
   const days = (t - START) / DAY;
@@ -82,7 +94,7 @@ function intensity(t: number) {
 }
 
 /* ---------- types of generated rows ---------- */
-export type GenCustomer = { id: string; anonymous_id: string; data_source: "synthetic"; created_at: string };
+export type GenCustomer = { id: string; anonymous_id: string; data_source: "synthetic"; created_at: string; age_confirmed_at: string };
 export type Dataset = ReturnType<typeof generateDataset>;
 
 const iso = (t: number) => new Date(t).toISOString();
@@ -97,6 +109,8 @@ export function generateDataset(seed = SEED) {
   const events: Record<string, unknown>[] = [];
   const feedback: Record<string, unknown>[] = [];
   const consents: Record<string, unknown>[] = [];
+  const assignments: Record<string, unknown>[] = [];
+  const messages: Record<string, unknown>[] = [];
   const groundTruth = new Map<string, { themes: Theme[]; sentimentHint: "positive" | "negative" | "mixed" | "neutral" }>();
 
   // Sample first-scan dates proportional to intensity (inverse-CDF over days).
@@ -127,27 +141,19 @@ export function generateDataset(seed = SEED) {
     if (channel === "d2c") {
       const p = rng.weighted(D2C_MIX);
       campaign = (`d2c-${{ [BRS]: "brs", [BRC]: "brc", [RHS]: "rhs", [ADS]: "ads", [BRM]: "brm" }[p]}`) as CampaignId;
-    } else if (channel === "zep") campaign = rng.weighted({ "zep-brs": 62, "zep-duo-brc": 22, "zep-duo-brs": 16 }) as CampaignId;
-    else if (channel === "blp") campaign = rng.weighted({ "blp-brs": 64, "blp-brc": 36 }) as CampaignId;
+    } else if (channel === "zep") campaign = rng.weighted({ "zep-brs": 68, "zep-brc": 32 }) as CampaignId;
+    else if (channel === "blp") campaign = (day >= DUO_START
+      ? rng.weighted({ "blp-brs": 52, "blp-brc": 24, "blp-duo-brs": 12, "blp-duo-brc": 12 })
+      : rng.weighted({ "blp-brs": 66, "blp-brc": 34 })) as CampaignId;
     else campaign = rng.weighted({ "ins-brs": 72, "ins-brc": 28 }) as CampaignId;
 
     const product = CAMPAIGN[campaign].product_id as P;
     const campaignChannel = CAMPAIGN[campaign].channel;
     const customerId = rng.uuid();
-    customers.push({ id: customerId, anonymous_id: `syn-${rng.uuid()}`, data_source: "synthetic", created_at: iso(t0) });
+    customers.push({ id: customerId, anonymous_id: `syn-${rng.uuid()}`, data_source: "synthetic", created_at: iso(t0), age_confirmed_at: iso(t0) });
 
-    // Self-reported purchase channel: optional, ~55% answer; mostly matches the stock channel.
-    const answered = rng.chance(0.55);
-    const purchase_channel = !answered
-      ? null
-      : rng.chance(0.86)
-        ? campaignChannel
-        : rng.pick(["gift", "other_online", "offline_store", "prefer_not_say"]);
     const firstScanId = rng.uuid();
-    scans.push({
-      id: firstScanId, customer_id: customerId, product_id: product, campaign_id: campaign, scanned_at: iso(t0),
-      purchase_channel, purchase_channel_source: answered ? "self_reported" : "not_provided", data_source: "synthetic",
-    });
+    scans.push({ id: firstScanId, customer_id: customerId, product_id: product, campaign_id: campaign, scanned_at: iso(t0), data_source: "synthetic" });
     ev(customerId, firstScanId, "journey_started", t0);
     consents.push({ id: rng.uuid(), customer_id: customerId, consent_type: "personalisation", consent_status: "granted",
       consent_text_version: CURRENT_CONSENT.personalisation, consent_timestamp: iso(t0), withdrawal_timestamp: null, data_source: "synthetic" });
@@ -158,35 +164,15 @@ export function generateDataset(seed = SEED) {
     // ---------- profile ----------
     const profiled = rng.chance(0.86);
     let concern: Concern | null = null;
-    let hairType: HairType | null = null;
-    let treatments: Treatment[] = [];
     if (profiled) {
       concern = rng.weighted(CONCERN_BY_PRODUCT[product]);
       const secondary = rng.chance(0.45) ? rng.weighted(CONCERN_BY_PRODUCT[product]) : null;
-      hairType = rng.chance(0.82)
-        ? rng.weighted(concern === "dry_frizzy"
-          ? { straight: 22, wavy: 38, curly: 29, coily: 11 }
-          : { straight: 42, wavy: 35, curly: 17, coily: 6 })
-        : null;
-      const damageLeaning = concern === "hair_damage" || concern === "weak_brittle";
-      if (rng.chance(0.76)) {
-        if (rng.chance(damageLeaning ? 0.3 : 0.48)) treatments = ["untreated"];
-        else {
-          if (rng.chance(damageLeaning ? 0.55 : 0.3)) treatments.push("heat_styled");
-          if (rng.chance(damageLeaning ? 0.45 : 0.22)) treatments.push("coloured");
-          if (rng.chance(damageLeaning ? 0.25 : 0.1)) treatments.push("chemically_treated");
-          if (!treatments.length) treatments = ["heat_styled"];
-        }
-      }
+      const pin = rng.chance(0.42) ? `${rng.weighted(PIN_PREFIX)}${String(rng.int(0, 999)).padStart(3, "0")}` : null;
       profiles.push({
         customer_id: customerId,
         primary_concern: concern,
-        primary_concern_other: concern === "other" ? rng.pick(OTHER_CONCERN_TEXT) : null,
         secondary_concern: secondary && secondary !== concern ? secondary : null,
-        hair_type: hairType,
-        hair_texture: rng.chance(0.78) ? rng.weighted({ fine: 32, medium: 45, thick: 23 }) : null,
-        hair_treatments: treatments,
-        wash_frequency: rng.chance(0.74) ? rng.weighted({ daily: 14, every_2_3_days: 48, twice_weekly: 28, weekly_or_less: 10 }) : null,
+        pin_code: pin,
         updated_at: iso(t0 + 60_000),
       });
       ev(customerId, firstScanId, "profile_completed", t0 + 60_000);
@@ -197,13 +183,13 @@ export function generateDataset(seed = SEED) {
     const addScan = (p: P, c: CampaignId, t: number) => {
       if (t > AS_OF) return;
       const id = rng.uuid();
-      scans.push({ id, customer_id: customerId, product_id: p, campaign_id: c, scanned_at: iso(t), purchase_channel: null,
-        purchase_channel_source: "not_provided", data_source: "synthetic" });
+      scans.push({ id, customer_id: customerId, product_id: p, campaign_id: c, scanned_at: iso(t), data_source: "synthetic" });
       ev(customerId, id, "journey_started", t);
       owned.push({ product: p, scanId: id, t, campaign: c });
     };
-    if (campaign === "zep-duo-brc" && rng.chance(0.62)) addScan(BRS, "zep-duo-brs", t0 + rng.int(0, 3) * DAY);
-    if (campaign === "zep-duo-brs" && rng.chance(0.55)) addScan(BRC, "zep-duo-brc", t0 + rng.int(0, 3) * DAY);
+    if (campaign === "blp-duo-brc" && rng.chance(0.62)) addScan(BRS, "blp-duo-brs", t0 + rng.int(0, 3) * DAY);
+    if (campaign === "blp-duo-brs" && rng.chance(0.55)) addScan(BRC, "blp-duo-brc", t0 + rng.int(0, 3) * DAY);
+    if ((campaign === "zep-brs" || campaign === "blp-brs") && rng.chance(0.08)) addScan(BRC, campaign === "zep-brs" ? "zep-brc" : "blp-brc", t0 + rng.int(0, 2) * DAY);
     if (campaign === "d2c-brs" && rng.chance(0.22)) addScan(BRC, "d2c-brc", t0 + rng.int(0, 2) * DAY);
     if (campaign === "d2c-brs" && rng.chance(0.12)) addScan(BRM, "d2c-brm", t0 + rng.int(0, 20) * DAY);
     if (campaign === "d2c-brc" && rng.chance(0.4)) addScan(BRS, "d2c-brs", t0 + rng.int(0, 2) * DAY);
@@ -237,30 +223,82 @@ export function generateDataset(seed = SEED) {
         // Later conditioner co-registration (a QR scan of a conditioner within ~6 weeks). True effect is modest.
         const pLater = variant === "test" ? 0.11 : variant === "control" ? 0.07 : 0.07;
         if (!ownsCond() && rng.chance(pLater + (viewed ? 0.03 : 0))) {
-          const c = (CAMPAIGN[o.campaign].channel === "zepkit" ? "zep-duo-brc" : CAMPAIGN[o.campaign].channel === "blipto" ? "blp-brc"
+          const c = (CAMPAIGN[o.campaign].channel === "zepkit" ? "zep-brc" : CAMPAIGN[o.campaign].channel === "blipto" ? "blp-brc"
             : CAMPAIGN[o.campaign].channel === "instakit" ? "ins-brc" : "d2c-brc") as CampaignId;
           addScan(BRC, c, o.t + rng.int(7, 42) * DAY);
         }
       }
     }
 
-    // ---------- consent for follow-ups / tips ----------
+    // ---------- message consents (unbundled, unticked by default) ----------
     const isQc = campaignChannel !== "goat_website";
-    const followUp = rng.chance(isQc ? 0.41 : 0.5);
-    const marketing = rng.chance(0.27);
     const consentT = t0 + 240_000;
+    const followUp = rng.chance(isQc ? 0.41 : 0.5);
     const fuWithdrawn = followUp && rng.chance(0.04) ? Math.min(consentT + rng.int(3, 40) * DAY, AS_OF) : null;
     consents.push({ id: rng.uuid(), customer_id: customerId, consent_type: "follow_up_reminders", consent_status: followUp ? "granted" : "declined",
       consent_text_version: CURRENT_CONSENT.follow_up_reminders, consent_timestamp: iso(consentT),
-      withdrawal_timestamp: fuWithdrawn ? iso(fuWithdrawn) : null, data_source: "synthetic" });
-    consents.push({ id: rng.uuid(), customer_id: customerId, consent_type: "marketing_tips", consent_status: marketing ? "granted" : "declined",
-      consent_text_version: CURRENT_CONSENT.marketing_tips, consent_timestamp: iso(consentT),
-      withdrawal_timestamp: marketing && rng.chance(0.05) ? iso(Math.min(consentT + rng.int(5, 60) * DAY, AS_OF)) : null, data_source: "synthetic" });
-    if ((followUp || marketing) && rng.chance(0.8)) {
-      const viaWa = rng.chance(0.62);
+      withdrawal_timestamp: fuWithdrawn ? iso(fuWithdrawn) : null, withdrawal_method: fuWithdrawn ? "self_service" : null, data_source: "synthetic" });
+    // Marketing reminders are offered from Day 0 of the quick-commerce launch (holdout start).
+    let marketing = false;
+    let mkWithdrawn: number | null = null;
+    let mkConsentId: string | null = null;
+    if (t0 >= QC_START) {
+      marketing = rng.chance(isQc ? 0.3 : 0.24);
+      mkConsentId = rng.uuid();
+      consents.push({ id: mkConsentId, customer_id: customerId, consent_type: "marketing_reminders", consent_status: marketing ? "granted" : "declined",
+        consent_text_version: CURRENT_CONSENT.marketing_reminders, consent_timestamp: iso(consentT),
+        withdrawal_timestamp: null, withdrawal_method: null, data_source: "synthetic" });
+    }
+    const viaWa = rng.chance(0.62);
+    if (followUp || marketing) {
       const num = String(n).padStart(4, "0");
       contacts.push({ customer_id: customerId, email: viaWa ? null : `customer${num}@example.com`,
         phone: viaWa ? `+91 90000 0${num}` : null, preferred_channel: viaWa ? "whatsapp" : "email", created_at: iso(consentT) });
+    }
+    if (followUp) {
+      const due = t0 + 21 * DAY;
+      const sent = due <= AS_OF && !(fuWithdrawn && fuWithdrawn < due);
+      messages.push({ id: rng.uuid(), kind: "feedback_check_in", customer_id: customerId, assignment_id: null, arm: null, scan_id: firstScanId,
+        sequence: 1, due_at: iso(due), status: sent ? "delivered" : due <= AS_OF ? "cancelled" : "scheduled",
+        status_reason: !sent && due <= AS_OF ? "consent withdrawn" : null, channel: viaWa ? "whatsapp" : "email", provider: sent ? "simulated" : null,
+        sent_at: sent ? iso(due) : null, delivered_at: sent ? iso(due + 60_000) : null, link_token: `syn-${rng.uuid()}`,
+        first_clicked_at: null, click_count: 0, data_source: "synthetic", created_at: iso(consentT) });
+    }
+    // ---------- reminder holdout: randomise every marketing opt-in 50/50 ----------
+    if (marketing) {
+      const assignmentId = rng.uuid();
+      const b = bucket(`${customerId}:${REMINDER_PROGRAMME_ID}`);
+      const arm = b < 50 ? "reminder" : "holdout";
+      // ~6% withdraw marketing consent later (some via the reminder's one-tap link).
+      let withdrawnVia: "self_service" | "reminder_link" | null = null;
+      if (rng.chance(0.06)) {
+        mkWithdrawn = Math.min(consentT + rng.int(2, 50) * DAY, AS_OF);
+        withdrawnVia = arm === "reminder" && mkWithdrawn > t0 + REMINDER_OFFSETS_DAYS[0] * DAY && rng.chance(0.7) ? "reminder_link" : "self_service";
+        const rec = consents.find((x) => x.id === mkConsentId)!;
+        rec.withdrawal_timestamp = iso(mkWithdrawn);
+        rec.withdrawal_method = withdrawnVia;
+      }
+      assignments.push({ id: assignmentId, programme_id: REMINDER_PROGRAMME_ID, customer_id: customerId, scan_id: firstScanId, product_id: product,
+        campaign_id: campaign, arm, bucket: b, assignment_method: "fnv1a_bucket_v1", assigned_at: iso(consentT + 1000),
+        schedule_offsets_days: REMINDER_OFFSETS_DAYS, withdrawn_at: mkWithdrawn ? iso(mkWithdrawn) : null, data_source: "synthetic" });
+      if (arm === "reminder") {
+        REMINDER_OFFSETS_DAYS.forEach((off, k) => {
+          const due = t0 + off * DAY + rng.int(9, 11) * 3_600_000;
+          const cancelled = mkWithdrawn != null && mkWithdrawn < due;
+          const delivered = !cancelled && due <= AS_OF && rng.chance(0.96);
+          const failed = !cancelled && due <= AS_OF && !delivered;
+          const clicked = delivered && rng.chance(0.21);
+          const clickT = clicked ? Math.min(due + rng.int(5, 600) * 60_000, AS_OF) : null;
+          messages.push({ id: rng.uuid(), kind: "reorder_reminder", customer_id: customerId, assignment_id: assignmentId, arm: "reminder",
+            scan_id: firstScanId, sequence: k + 1, due_at: iso(due),
+            status: cancelled ? "cancelled" : delivered ? "delivered" : failed ? "failed" : "scheduled",
+            status_reason: cancelled ? "consent withdrawn" : failed ? "simulated delivery failure" : null,
+            channel: viaWa ? "whatsapp" : "email", provider: delivered || failed ? "simulated" : null,
+            sent_at: delivered || failed ? iso(due) : null, delivered_at: delivered ? iso(due + 90_000) : null,
+            link_token: `syn-${rng.uuid()}`, first_clicked_at: clickT ? iso(clickT) : null,
+            click_count: clicked ? (rng.chance(0.2) ? 2 : 1) : 0, data_source: "synthetic", created_at: iso(consentT + 2000) });
+        });
+      }
     }
 
     // ---------- feedback ----------
@@ -272,7 +310,7 @@ export function generateDataset(seed = SEED) {
       if (ft > AS_OF) continue;
       if (fuWithdrawn && ft > fuWithdrawn && followUp && rng.chance(0.8)) continue;
       const f = makeFeedback(rng, {
-        product: o.product, concern, hairType, treatments, channel: CAMPAIGN[o.campaign].channel, t: ft, scanT: o.t,
+        product: o.product, concern, channel: CAMPAIGN[o.campaign].channel, t: ft, scanT: o.t,
         ownsCondAlso: owned.some((x) => x.product === BRC) && o.product !== BRC,
       });
       const id = rng.uuid();
@@ -283,7 +321,36 @@ export function generateDataset(seed = SEED) {
     }
   }
 
-  return { customers, contacts, scans, profiles, routines, events, feedback, consents, groundTruth };
+  return { customers, contacts, scans, profiles, routines, events, feedback, consents, assignments, messages, shipments: makeShipments(rng, scans), groundTruth };
+}
+
+/**
+ * Level-0 exposure: QR-tagged units shipped per campaign per month. Synthetic warehouse figures, sized so
+ * unique first scans are ~4-9% of units (an assumption; real scan rates are unknown until launch).
+ */
+function makeShipments(rng: Rng, scans: Record<string, unknown>[]) {
+  const firstScans = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const s of scans) {
+    const key = `${s.customer_id}:${s.product_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const k = `${s.campaign_id}|${String(s.scanned_at).slice(0, 7)}`;
+    firstScans.set(k, (firstScans.get(k) ?? 0) + 1);
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (const c of CAMPAIGNS) {
+    const start = Date.parse(`${c.started_on}T00:00:00Z`);
+    for (let t = start; t <= AS_OF; t = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1)) {
+      const month = new Date(t).toISOString().slice(0, 7);
+      const n = firstScans.get(`${c.id}|${month}`) ?? 0;
+      const rate = c.channel === "goat_website" ? 0.045 + rng.next() * 0.03 : 0.055 + rng.next() * 0.035;
+      const units = Math.max(120, Math.round(n / rate / 10) * 10);
+      rows.push({ id: rng.uuid(), campaign_id: c.id, shipped_on: `${month}-0${rng.int(1, 5)}`, units, source: "warehouse_manual",
+        note: "SYNTHETIC — illustrative warehouse dispatch", entered_by: "seed", data_source: "synthetic", entered_at: iso(t) });
+    }
+  }
+  return rows;
 }
 
 /* ---------- feedback model ---------- */
@@ -292,15 +359,13 @@ const BOND: P[] = [BRS, BRC, BRM];
 
 function makeFeedback(
   rng: Rng,
-  c: { product: P; concern: Concern | null; hairType: HairType | null; treatments: Treatment[]; channel: string; t: number; scanT: number; ownsCondAlso: boolean },
+  c: { product: P; concern: Concern | null; channel: string; t: number; scanT: number; ownsCondAlso: boolean },
 ) {
   const { product: p, concern } = c;
   let latent = BASE[p];
   if (p === BRS && concern === "dry_frizzy") latent -= 0.6;
   if (BOND.includes(p) && (concern === "hair_damage" || concern === "weak_brittle")) latent += 0.2;
   if (p === BRC && concern === "dry_frizzy") latent += 0.1;
-  if (BOND.includes(p) && c.treatments.some((x) => x === "coloured" || x === "chemically_treated")) latent += 0.2;
-  if (p === BRS && (c.hairType === "curly" || c.hairType === "coily")) latent -= 0.25;
   if (c.channel === "instakit") latent -= 0.1;
   const weeks = (c.t - c.scanT) / DAY / 7;
   const usage_duration = rng.chance(0.08) ? null : weeks < 1.2 ? "under_1_week" : weeks < 2.6 ? "1_2_weeks" : weeks < 4.6 ? "3_4_weeks" : "over_4_weeks";

@@ -10,9 +10,17 @@ import {
 } from "@/lib/analytics/metrics";
 import { applyFilters } from "@/lib/analytics/filters";
 import { FDR_Q, MIN_N, benjaminiHochberg, confidenceFor, round, twoProportion, type Confidence } from "@/lib/analytics/stats";
+import { holdoutReadout, type MeasurementData } from "@/lib/analytics/measurement";
+import type { MeasurementLevel } from "@/lib/domain";
 
 export type FindingType =
-  | "satisfaction_gap" | "negative_theme" | "emerging_theme" | "safety_signal" | "intent_gap" | "experiment_readout" | "attach_proxy";
+  | "satisfaction_gap" | "negative_theme" | "emerging_theme" | "safety_signal" | "intent_gap" | "experiment_readout" | "attach_proxy" | "holdout_status";
+
+const LEVEL: Record<FindingType, MeasurementLevel> = {
+  satisfaction_gap: "feedback", negative_theme: "feedback", emerging_theme: "feedback", safety_signal: "feedback",
+  intent_gap: "feedback", experiment_readout: "engagement", attach_proxy: "engagement", holdout_status: "incrementality",
+};
+export const levelOf = (t: FindingType) => LEVEL[t];
 
 export type Finding = {
   key: string;
@@ -25,51 +33,73 @@ export type Finding = {
   window: { from: string; to: string } | null;
   context: Record<string, string>;
   priority: number;
+  level?: MeasurementLevel;
 };
 
 const fmt = (x: number, dp = 2) => round(x, dp).toFixed(dp);
 const pc = (x: number) => `${Math.round(x * 100)}%`;
 
-export function computeFindings(facts: Facts, opts: { experiments?: { id: string; name: string; status: string }[] } = {}): Finding[] {
+export function computeFindings(
+  facts: Facts,
+  opts: { experiments?: { id: string; name: string; status: string; surface?: string | null }[]; measurement?: MeasurementData } = {},
+): Finding[] {
   const out: Finding[] = [];
   const window = dataWindow(facts);
 
   /* 1. Satisfaction gaps within each product (BH-corrected across every segment tested) */
-  const dims: SatDim[] = ["primary_concern", "hair_type", "hair_treatment", "ease_of_use", "usage_duration", "channel"];
+  // Two pre-declared test families, each with its own false-discovery correction:
+  //  confirmatory = dimensions the product was designed to learn about;
+  //  exploratory  = optional answers (second concern, region), reported with confidence capped at "low".
+  const FAMILIES: { name: "confirmatory" | "exploratory"; dims: SatDim[] }[] = [
+    { name: "confirmatory", dims: ["primary_concern", "ease_of_use", "usage_duration", "channel"] },
+    { name: "exploratory", dims: ["secondary_concern", "postal_region"] },
+  ];
   const productIds = [...new Set(facts.feedback.map((x) => x.product_id))];
-  const tested: { pid: string; dim: SatDim; r: ReturnType<typeof satisfactionBy>[number] }[] = [];
-  for (const pid of productIds) {
+  const tested: { pid: string; dim: SatDim; family: "confirmatory" | "exploratory"; r: ReturnType<typeof satisfactionBy>[number] }[] = [];
+  for (const fam of FAMILIES) for (const pid of productIds) {
     const pf = applyFilters(facts, { product: pid });
     if (pf.feedback.filter((x) => x.satisfaction_score != null).length < MIN_N) continue;
-    for (const dim of dims) for (const r of satisfactionBy(pf, dim)) if (r.n >= 15 && r.restN >= 15 && Number.isFinite(r.p)) tested.push({ pid, dim, r });
+    for (const dim of fam.dims) for (const r of satisfactionBy(pf, dim)) if (r.n >= 15 && r.restN >= 15 && Number.isFinite(r.p)) tested.push({ pid, dim, family: fam.name, r });
   }
-  const satQ = benjaminiHochberg(tested.map((x) => x.r.p));
-  tested.forEach(({ pid, dim, r }, i) => {
+  const satQ = new Array<number>(tested.length).fill(NaN);
+  for (const fam of FAMILIES) {
+    const idx = tested.map((t, i) => (t.family === fam.name ? i : -1)).filter((i) => i >= 0);
+    benjaminiHochberg(idx.map((i) => tested[i].r.p)).forEach((q, k) => (satQ[idx[k]] = q));
+  }
+  tested.forEach(({ pid, dim, r, family }, i) => {
     const q = satQ[i];
-    if (!(q < FDR_Q) || Math.abs(r.diffVsRest) < 0.25) return;
+    const familySize = tested.filter((t) => t.family === family).length;
+    // "watch" tier: strong raw signal that narrowly misses the corrected threshold -> early signal, preliminary.
+    const watch = !(q < FDR_Q) && r.p < 0.01 && q < 0.2 && family === "confirmatory";
+    if ((!(q < FDR_Q) && !watch) || Math.abs(r.diffVsRest) < 0.25) return;
     const dir = r.diffVsRest < 0 ? "lower" : "higher";
     const restMean = r.mean - r.diffVsRest;
     const segment = dim === "primary_concern" ? `customers whose main concern is ${r.label.toLowerCase()}`
       : dim === "ease_of_use" ? `customers who found it "${r.label.toLowerCase()}" to use`
       : dim === "usage_duration" ? `customers who had used it for ${r.label.toLowerCase()}`
       : dim === "channel" ? `customers whose pack came from ${r.label} stock`
-      : `customers with ${r.label.toLowerCase()} hair`;
+      : dim === "secondary_concern" ? `customers whose second concern is ${r.label.toLowerCase()}`
+      : dim === "postal_region" ? `customers in postal region ${r.label}`
+      : `customers in the "${r.label}" group`;
     const short = dim === "primary_concern" ? `main concern "${r.label}"`
       : dim === "ease_of_use" ? `ease of use "${r.label}"`
       : dim === "usage_duration" ? `used for ${r.label.toLowerCase()}`
       : dim === "channel" ? `${r.label} stock`
-      : `${r.label.toLowerCase()} hair`;
+      : dim === "secondary_concern" ? `second concern "${r.label}"`
+      : dim === "postal_region" ? `region ${r.label}`
+      : r.label;
     out.push({
       key: `sat:${pid}:${dim}:${r.key}`,
       type: "satisfaction_gap",
-      title: `${productName(pid)}: ${dir} satisfaction, ${short}`,
-      observation: `Among ${productName(pid)} feedback, ${segment} gave an average satisfaction of ${fmt(r.mean)} out of 5 (n=${r.n}), ${fmt(Math.abs(r.diffVsRest))} points ${dir} than other ${productName(pid)} respondents (${fmt(restMean)}, n=${r.restN}; Welch p=${fmt(r.p, 3)}, false-discovery-adjusted q=${fmt(q, 3)} across ${tested.length} segment tests).`,
-      evidence: { segment_mean: round(r.mean), segment_n: r.n, rest_mean: round(restMean), rest_n: r.restN, difference: round(r.diffVsRest), p_value: round(r.p, 3), q_value: round(q, 3), tests_run: tested.length, top_box_share: round(r.topBox) },
+      title: `${watch ? "Early signal (not yet significant): " : ""}${productName(pid)}: ${dir} satisfaction, ${short}`,
+      observation: `Among ${productName(pid)} feedback, ${segment} gave an average satisfaction of ${fmt(r.mean)} out of 5 (n=${r.n}), ${fmt(Math.abs(r.diffVsRest))} points ${dir} than other ${productName(pid)} respondents (${fmt(restMean)}, n=${r.restN}; Welch p=${fmt(r.p, 3)}, false-discovery-adjusted q=${fmt(q, 3)} across ${familySize} ${family} segment tests).`,
+      evidence: { segment_mean: round(r.mean), segment_n: r.n, rest_mean: round(restMean), rest_n: r.restN, difference: round(r.diffVsRest), p_value: round(r.p, 3), q_value: round(q, 3), tests_run: familySize, top_box_share: round(r.topBox) },
       sampleSize: r.n + r.restN,
-      confidence: r.n < MIN_N ? "preliminary" : confidenceFor(q, Math.min(r.n, r.restN)),
+      confidence: r.n < MIN_N || watch ? "preliminary" : family === "exploratory" ? "low" : confidenceFor(q, Math.min(r.n, r.restN)),
       window,
-      context: { product: pid, productName: productName(pid), dimension: dim, dimensionLabel: SAT_DIM_LABEL[dim], value: r.key, valueLabel: r.label, direction: dir },
-      priority: Math.abs(r.diffVsRest) * Math.sqrt(r.n) * (dim === "primary_concern" || dim === "ease_of_use" ? 1.3 : 1),
+      context: { product: pid, productName: productName(pid), dimension: dim, dimensionLabel: SAT_DIM_LABEL[dim], value: r.key, valueLabel: r.label, direction: dir, family, watch: watch ? "yes" : "no" },
+      priority: Math.abs(r.diffVsRest) * Math.sqrt(r.n) * (dim === "primary_concern" || dim === "ease_of_use" ? 1.3 : 1) * (watch ? 0.8 : 1),
+      level: "feedback",
     });
   });
 
@@ -164,7 +194,7 @@ export function computeFindings(facts: Facts, opts: { experiments?: { id: string
 
   /* 6. Running in-product experiments */
   for (const e of opts.experiments ?? []) {
-    if (e.status !== "running") continue;
+    if (e.status !== "running" || (e.surface !== undefined && e.surface !== "routine_conditioner_education")) continue;
     const r = experimentReadout(facts, e.id);
     if (!r.control.exposed && !r.test.exposed) continue;
     const c = r.conditionerCoRegistration;
@@ -174,7 +204,7 @@ export function computeFindings(facts: Facts, opts: { experiments?: { id: string
       type: "experiment_readout",
       title: `Experiment readout: ${e.name}`,
       observation: c
-        ? `Test arm: ${pc(c.test)} later scanned a conditioner within ${r.windowDays} days (${r.test.converted} of ${r.test.matured} matured exposures) versus ${pc(c.control)} in control (${r.control.converted} of ${r.control.matured}); difference ${fmt(c.diff * 100, 1)} points, 95% CI ${fmt(c.ciLow * 100, 1)} to ${fmt(c.ciHigh * 100, 1)}, p=${fmt(c.p, 3)}.${iv ? ` Conditioner info was opened by ${pc(iv.test)} of test vs ${pc(iv.control)} of control.` : ""}`
+        ? `Conditioner information was opened by ${iv ? pc(iv.test) : "—"} of the test arm vs ${iv ? pc(iv.control) : "—"} of control. Later conditioner QR scan within ${r.windowDays} days (an engagement proxy, not a purchase): ${pc(c.test)} in test (${r.test.converted} of ${r.test.matured} matured exposures) versus ${pc(c.control)} in control (${r.control.converted} of ${r.control.matured}); difference ${fmt(c.diff * 100, 1)} points, 95% CI ${fmt(c.ciLow * 100, 1)} to ${fmt(c.ciHigh * 100, 1)}, p=${fmt(c.p, 3)}.`
         : `${r.test.exposed + r.control.exposed} customers exposed so far; none has yet completed the ${r.windowDays}-day measurement window.`,
       evidence: {
         test_exposed: r.test.exposed, control_exposed: r.control.exposed, test_matured: r.test.matured, control_matured: r.control.matured,
@@ -185,7 +215,8 @@ export function computeFindings(facts: Facts, opts: { experiments?: { id: string
       sampleSize: r.test.matured + r.control.matured,
       confidence: r.confidence,
       window,
-      context: { experimentId: e.id, experimentName: e.name, significant: c && c.p < 0.05 ? "yes" : "no" },
+      context: { experimentId: e.id, experimentName: e.name, significant: c && c.p < 0.05 ? "yes" : "no", infoSignificant: iv && iv.p < 0.05 && iv.diff > 0 ? "yes" : "no" },
+      level: "engagement",
       priority: 60,
     });
   }
@@ -207,9 +238,33 @@ export function computeFindings(facts: Facts, opts: { experiments?: { id: string
     });
   }
 
+  /* 8. Reminder holdout status (incrementality): assignment, balance, power. Never an outcome before the read window. */
+  const m = opts.measurement;
+  if (m && m.reminders.length) {
+    const h = holdoutReadout(m, facts.asOf);
+    const assigned = h.arms.reminder.assigned + h.arms.holdout.assigned;
+    out.push({
+      key: "holdout:reorder-reminders",
+      type: "holdout_status",
+      title: "Reminder holdout: assignment on track, outcome not yet measurable",
+      observation: `${assigned} opted-in customers have been randomised: ${h.arms.reminder.assigned} to reminders and ${h.arms.holdout.assigned} to the no-reminder holdout (${pc(h.balance.reminderShare)} in the reminder arm; planned ${pc(h.balance.expectedShare)}; balance-check p=${fmt(h.balance.p, 3)}). ${h.arms.reminder.delivered} reminders were delivered and ${h.arms.reminder.clicked} were clicked. Detecting a lift from ${pc(m.settings.baseline_repeat_rate)} to ${pc(m.settings.target_repeat_rate)} repeat needs ${h.power.neededPerArm} customers per arm; ${h.power.maturedPerArm} per arm have completed a ${h.windowDays}-day window. ${h.outcome ? "" : h.outcomeReason}`.trim(),
+      evidence: { assigned, reminder_arm: h.arms.reminder.assigned, holdout_arm: h.arms.holdout.assigned, reminder_share: round(h.balance.reminderShare, 3),
+        expected_share: h.balance.expectedShare, balance_p: round(h.balance.p, 3), delivered: h.arms.reminder.delivered, clicked: h.arms.reminder.clicked,
+        needed_per_arm: h.power.neededPerArm, matured_per_arm: h.power.maturedPerArm, window_days: h.windowDays,
+        baseline_rate: m.settings.baseline_repeat_rate, target_rate: m.settings.target_repeat_rate, holdout_reminders_scheduled: h.arms.holdout.scheduled },
+      sampleSize: assigned,
+      confidence: "preliminary",
+      window: { from: (m.programme?.started_on ?? window?.from ?? ""), to: facts.asOf.toISOString().slice(0, 10) },
+      context: { behaviour: m.orderReports.length ? "available" : "unavailable" },
+      priority: 58,
+      level: "incrementality",
+    });
+  }
+
   // De-duplicate overlapping satisfaction findings: keep the strongest per product+value.
   const seen = new Set<string>();
   return out
+    .map((f) => ({ ...f, level: f.level ?? levelOf(f.type) }))
     .sort((a, b) => b.priority - a.priority)
     .filter((f) => {
       if (f.type !== "satisfaction_gap") return true;
