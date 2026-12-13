@@ -2,6 +2,8 @@
  * Demo-mode Growth Copilot ("rules-v1"): routes a question to the same controlled tools Claude uses,
  * then writes the answer from their results with fixed templates. It cannot invent numbers.
  */
+/* eslint-disable @typescript-eslint/no-explicit-any -- templates read the JSON returned by our own tools (copilot-tools.ts);
+   every number they print comes from that output, and a missing field fails loudly in tests/demo. */
 import { runTool, type ToolContext } from "./copilot-tools";
 import type { CopilotAnswer } from "./claude";
 import { CATALOG } from "@/content/catalog";

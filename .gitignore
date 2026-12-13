@@ -42,3 +42,6 @@ next-env.d.ts
 
 # local demo database
 .data/
+
+# example env file is documentation, keep it
+!.env.example

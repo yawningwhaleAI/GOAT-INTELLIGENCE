@@ -62,3 +62,18 @@ export function claimLanguageCheck(text: string) {
   }
   return { passed: flagged.length === 0, flagged };
 }
+
+/**
+ * Customer-facing copy check (routine content editor). Blocks efficacy, medical and guarantee
+ * wording, which needs substantiation and regulatory sign-off before it can appear in the journey.
+ * Hedging does not excuse it here: instructions should not mention results at all.
+ */
+const MEDICAL = /\b(treat(?:s|ment)?|therap\w*|medicated|prevents? hair ?(?:loss|fall)|regrow\w*|dermatologist[- ]?(?:approved|tested|recommended)|guaranteed?|permanent(?:ly)?)\b|\b100\s?%/gi;
+export function contentClaimCheck(text: string) {
+  const flagged: { phrase: string; kind: "efficacy" | "medical" }[] = [];
+  for (const m of text.matchAll(EFFICACY)) flagged.push({ phrase: m[0], kind: "efficacy" });
+  for (const m of text.matchAll(MEDICAL)) flagged.push({ phrase: m[0], kind: "medical" });
+  const seen = new Set<string>();
+  const unique = flagged.filter((f) => { const k = f.phrase.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  return { passed: unique.length === 0, flagged: unique };
+}

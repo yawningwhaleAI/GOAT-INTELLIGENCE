@@ -168,6 +168,8 @@ export const PERMISSIONS = {
   runAI: ["admin", "analyst"],
   manageWork: ["admin", "analyst"], // recommendations + experiments
   manageContent: ["admin"],
+  manageProgramme: ["admin"], // launch date, reminder schedule, arm split
+
   managePrivacy: ["admin"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;

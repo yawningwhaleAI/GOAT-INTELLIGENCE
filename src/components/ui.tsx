@@ -143,3 +143,5 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export const fmtPct = (x: number, dp = 0) => (Number.isFinite(x) ? `${(x * 100).toFixed(dp)}%` : "—");
 export const fmtNum = (x: number, dp = 0) => (Number.isFinite(x) ? x.toLocaleString("en-IN", { maximumFractionDigits: dp, minimumFractionDigits: dp }) : "—");
 export const fmtDate = (s: string | Date) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+/** YYYY-MM-DD from a DB date (Date object or string). */
+export const ymd = (v: unknown): string => (v == null || v === "" ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));

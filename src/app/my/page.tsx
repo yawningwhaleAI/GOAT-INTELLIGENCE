@@ -66,7 +66,8 @@ export default async function MyData({ searchParams }: { searchParams: Promise<{
   return shell(
     <>
       <h1 className="mt-8 font-display text-[34px] leading-tight">Your data &amp; choices</h1>
-      <p className="mt-2 text-[14px] text-ink-2">Stored against a random identifier on this device since {fmtDate(c.created_at)}. Not linked to your name.</p>
+      <p className="mt-2 text-[14px] text-ink-2">Stored against a random identifier on this device since {fmtDate(c.created_at)}. Not linked to your name.
+        Your reference: <span className="font-mono text-ink">{c.anonymous_id.slice(0, 8).toUpperCase()}</span> (quote it if you contact GOAT about your data).</p>
 
       <Section title="What we have">
         <Row k="Main concern" v={profile?.primary_concern ? CONCERN_LABEL[profile.primary_concern] : "Not given"} />
